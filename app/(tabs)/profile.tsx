@@ -5,13 +5,14 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { 
-  User, 
-  Phone, 
-  MapPin, 
-  FileText, 
+import {
+  User,
+  Phone,
+  MapPin,
+  FileText,
   Clock,
   Bell,
   Settings,
@@ -19,13 +20,36 @@ import {
   LogOut,
   ChevronRight
 } from 'lucide-react-native';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function ProfileScreen() {
+  const { user, logout } = useAuth();
+  
   const userInfo = {
-    name: 'John Mwangi',
-    phone: '+254 712 345 678',
-    location: 'Nakuru, Kenya',
-    memberSince: 'March 2024',
+    name: user ? `${user.first_name} ${user.last_name}` : 'Loading...',
+    email: user?.email_address || 'Loading...',
+    location: 'South Africa, Durban', // This could be added to the user model later
+    memberSince: 'March 2024', // This could be calculated from created_at date
+  };
+
+  const handleLogout = async () => {
+    Alert.alert(
+      'Sign Out',
+      'Are you sure you want to sign out?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            await logout();
+          },
+        },
+      ]
+    );
   };
 
   const stats = [
@@ -53,7 +77,7 @@ export default function ProfileScreen() {
           <Text style={styles.userName}>{userInfo.name}</Text>
           <Text style={styles.userDetails}>
             <Phone size={14} color="rgba(255, 255, 255, 0.8)" strokeWidth={2} />
-            {' '}{userInfo.phone}
+            {' '}{userInfo.email}
           </Text>
           <Text style={styles.userDetails}>
             <MapPin size={14} color="rgba(255, 255, 255, 0.8)" strokeWidth={2} />
@@ -64,19 +88,8 @@ export default function ProfileScreen() {
       </LinearGradient>
 
       <View style={styles.content}>
-        <View style={styles.statsContainer}>
-          {stats.map((stat, index) => {
-            const IconComponent = stat.icon;
-            return (
-              <View key={index} style={styles.statCard}>
-                <IconComponent size={24} color="#2D7D32" strokeWidth={2} />
-                <Text style={styles.statValue}>{stat.value}</Text>
-                <Text style={styles.statLabel}>{stat.label}</Text>
-              </View>
-            );
-          })}
-        </View>
-
+        
+{/* 
         <View style={styles.menuSection}>
           <Text style={styles.sectionTitle}>Account</Text>
           {menuItems.map((item, index) => {
@@ -94,7 +107,7 @@ export default function ProfileScreen() {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </View> */}
 
         <View style={styles.aboutSection}>
           <Text style={styles.sectionTitle}>About KO Grains</Text>
@@ -108,7 +121,7 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.logoutButton} activeOpacity={0.8}>
+        <TouchableOpacity style={styles.logoutButton} activeOpacity={0.8} onPress={handleLogout}>
           <LogOut size={20} color="#FF5252" strokeWidth={2} />
           <Text style={styles.logoutText}>Sign Out</Text>
         </TouchableOpacity>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,17 +7,78 @@ import {
   TouchableOpacity,
   ImageBackground,
   Image,
+  ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Wheat, FileCheck, TrendingUp, Award } from 'lucide-react-native';
+import { API_CONFIG, getApiUrl } from '../../config/api';
+import { useAuth } from '../../contexts/AuthContext';
+
+interface StatsData {
+  total_submissions: number;
+  farmers_served: number;
+  approved_submissions: number;
+  approval_percentage: number;
+}
 
 export default function HomeScreen() {
-  const stats = [
-    { label: 'Documents Processed', value: '2,450', icon: FileCheck },
-    { label: 'Farmers Served', value: '1,890', icon: TrendingUp },
-    { label: 'Quality Certified', value: '98.5%', icon: Award },
-  ];
+  const { token } = useAuth();
+  const [stats, setStats] = useState([
+    { label: 'Number of Submissions', value: '0', icon: FileCheck },
+    { label: 'Farmers Served', value: '0', icon: TrendingUp },
+    { label: 'Approved Submissions', value: '0%', icon: Award },
+  ]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchStats();
+  }, []);
+
+  const fetchStats = async () => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(getApiUrl(API_CONFIG.ENDPOINTS.STATS), {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      });
+
+      const result = await response.json();
+      
+      if (result.success) {
+        const data: StatsData = result.data;
+        setStats([
+          {
+            label: 'Number of Submissions',
+            value: data.total_submissions.toLocaleString(),
+            icon: FileCheck
+          },
+          {
+            label: 'Farmers Served',
+            value: data.farmers_served.toLocaleString(),
+            icon: TrendingUp
+          },
+          {
+            label: 'Approved Submissions',
+            value: `${data.approval_percentage}%`,
+            icon: Award
+          },
+        ]);
+      }
+    } catch (error) {
+      console.error('Error fetching stats:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const quickActions = [
     { 
@@ -49,7 +110,11 @@ export default function HomeScreen() {
         end={{ x: 1, y: 1 }}>
         <View style={styles.headerContent}>
           <View style={styles.logoPlaceholder}>
-            <Wheat size={60} color="#FFB300" strokeWidth={2} />
+             <Image
+                source={require("../../assets/images/KO_Round-LOGO.png")}
+                style={styles.logo}
+                resizeMode="contain"
+              />
           </View>
           <Text style={styles.welcomeText}>Welcome to</Text>
           <Text style={styles.brandText}>KO Grains</Text>
@@ -63,16 +128,23 @@ export default function HomeScreen() {
       <View style={styles.content}>
         <Text style={styles.sectionTitle}>Quick Stats</Text>
         <View style={styles.statsContainer}>
-          {stats.map((stat, index) => {
-            const IconComponent = stat.icon;
-            return (
-              <View key={index} style={styles.statCard}>
-                <IconComponent size={24} color="#2D7D32" strokeWidth={2} />
-                <Text style={styles.statValue}>{stat.value}</Text>
-                <Text style={styles.statLabel}>{stat.label}</Text>
-              </View>
-            );
-          })}
+          {loading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#2D7D32" />
+              <Text style={styles.loadingText}>Loading stats...</Text>
+            </View>
+          ) : (
+            stats.map((stat, index) => {
+              const IconComponent = stat.icon;
+              return (
+                <View key={index} style={styles.statCard}>
+                  <IconComponent size={24} color="#2D7D32" strokeWidth={2} />
+                  <Text style={styles.statValue}>{stat.value}</Text>
+                  <Text style={styles.statLabel}>{stat.label}</Text>
+                </View>
+              );
+            })
+          )}
         </View>
 
         <Text style={styles.sectionTitle}>Quick Actions</Text>
@@ -138,7 +210,7 @@ const styles = StyleSheet.create({
   logo: {
     width: 80,
     height: 80,
-    marginBottom: 16,
+    marginBottom: 0,
   },
   welcomeText: {
     fontSize: 16,
@@ -276,5 +348,17 @@ const styles = StyleSheet.create({
     color: '#2D7D32',
     fontWeight: '500',
     marginBottom: 6,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#666',
+    marginTop: 12,
+    fontWeight: '500',
   },
 });

@@ -6,16 +6,25 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
+  Image,
+  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { 
-  Camera, 
-  FileText, 
-  CheckCircle, 
+import {
+  Camera,
+  FileText,
+  CheckCircle,
   Upload,
   AlertCircle,
-  Plus
+  Plus,
+  Eye
 } from 'lucide-react-native';
+import { router } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import DocumentScanner from 'react-native-document-scanner-plugin';
+import { useAuth } from '@/contexts/AuthContext';
+import { API_CONFIG, getApiUrl } from '@/config/api';
 
 interface Document {
   id: string;
@@ -23,29 +32,206 @@ interface Document {
   description: string;
   status: 'pending' | 'uploaded' | 'verified';
   uploadDate?: string;
+  imageUri?: string;
+}
+
+interface Submission {
+  id: string;
+  submissionDate: string;
+  status: 'submitted' | 'processing' | 'approved' | 'rejected';
+  documents: Document[];
+  farmerId?: string;
+  farmerName?: string;
 }
 
 export default function DocumentsScreen() {
+  const { token } = useAuth();
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [documents, setDocuments] = useState<Document[]>([
     {
-      id: '1',
+      id: 'quality_certificate',
       name: 'Quality Certificate',
       description: 'Certificate verifying maize quality standards',
       status: 'pending',
     },
     {
-      id: '2',
+      id: 'weight_certificate',
       name: 'Weight Certificate',
       description: 'Official weight measurement document',
       status: 'pending',
     },
     {
-      id: '3',
-      name: 'Delivery Receipt',
-      description: 'Proof of delivery and receipt confirmation',
+      id: 'purchase_order',
+      name: 'Purchase Order',
+      description: 'Proof of Purchase Order',
       status: 'pending',
     },
   ]);
+
+
+  
+  const requestPermissions = async () => {
+    if (Platform.OS !== 'web') {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const cameraStatus = await ImagePicker.requestCameraPermissionsAsync();
+      
+      if (status !== 'granted' || cameraStatus.status !== 'granted') {
+        Alert.alert(
+          'Permissions Required',
+          'Camera and gallery permissions are required to scan documents.'
+        );
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const scanDocumentWithCamera = async (docId: string) => {
+    try {
+      const hasPermission = await requestPermissions();
+      if (!hasPermission) return;
+
+      // Use document scanner plugin for better document scanning
+      const { scannedImages } = await DocumentScanner.scanDocument({
+        maxNumDocuments: 1,
+        croppedImageQuality: 100,
+      });
+
+      if (scannedImages && scannedImages.length > 0) {
+        const scannedImageUri = scannedImages[0];
+        updateDocumentStatus(docId, scannedImageUri);
+      }
+    } catch (error) {
+      console.error('Document scanning error:', error);
+      
+      // Fallback to regular camera if document scanner fails
+      try {
+        const result = await ImagePicker.launchCameraAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          allowsEditing: true,
+          aspect: [4, 3],
+          quality: 0.8,
+        });
+
+        if (!result.canceled && result.assets[0]) {
+          updateDocumentStatus(docId, result.assets[0].uri);
+        }
+      } catch (fallbackError) {
+        Alert.alert('Error', 'Failed to scan document. Please try again.');
+      }
+    }
+  };
+
+  const pickImageFromGallery = async (docId: string) => {
+    try {
+      const hasPermission = await requestPermissions();
+      if (!hasPermission) return;
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        updateDocumentStatus(docId, result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Gallery picker error:', error);
+      Alert.alert('Error', 'Failed to pick image from gallery. Please try again.');
+    }
+  };
+
+  const submitDocuments = async () => {
+    if (!token) {
+      Alert.alert('Error', 'You must be logged in to submit documents.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    
+    try {
+      // Prepare FormData
+      const formData = new FormData();
+      
+      // Add each document file to FormData
+      for (const doc of documents) {
+        if (doc.imageUri) {
+          const filename = `${doc.id}.jpg`;
+          const file = {
+            uri: doc.imageUri,
+            type: 'image/jpeg',
+            name: filename,
+          } as any;
+          
+          formData.append(doc.id, file);
+        }
+      }
+
+      // Submit to API
+      const response = await fetch(getApiUrl(API_CONFIG.ENDPOINTS.SUBMISSIONS), {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'multipart/form-data',
+        },
+        body: formData,
+      });
+
+      const result = await response.json();
+
+      if (response.ok && result.success) {
+        Alert.alert(
+          'Submission Successful!',
+          `Your documents have been submitted with reference: ${result.data.submission_id}`,
+          [
+            {
+              text: 'View Status',
+              onPress: () => router.push('/status')
+            },
+            {
+              text: 'OK',
+              style: 'default'
+            }
+          ]
+        );
+
+        // Reset documents for next submission
+        setDocuments(docs => docs.map(doc => ({
+          ...doc,
+          status: 'pending' as const,
+          uploadDate: undefined,
+          imageUri: undefined
+        })));
+
+      } else {
+        const errorMessage = result.message || 'Failed to submit documents';
+        Alert.alert('Submission Failed', errorMessage);
+      }
+
+    } catch (error) {
+      console.error('Submission error:', error);
+      Alert.alert('Error', 'Network error. Please check your connection and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const updateDocumentStatus = (docId: string, imageUri: string) => {
+    setDocuments(docs =>
+      docs.map(doc =>
+        doc.id === docId
+          ? {
+              ...doc,
+              status: 'uploaded',
+              uploadDate: new Date().toLocaleDateString(),
+              imageUri
+            }
+          : doc
+      )
+    );
+  };
 
   const handleDocumentScan = (docId: string) => {
     Alert.alert(
@@ -53,32 +239,29 @@ export default function DocumentsScreen() {
       'Choose how you want to add the document:',
       [
         { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Camera', 
-          onPress: () => {
-            setDocuments(docs => 
-              docs.map(doc => 
-                doc.id === docId 
-                  ? { ...doc, status: 'uploaded', uploadDate: new Date().toLocaleDateString() }
-                  : doc
-              )
-            );
-          }
+        {
+          text: 'Document Scanner',
+          onPress: () => scanDocumentWithCamera(docId)
         },
-        { 
-          text: 'Gallery', 
-          onPress: () => {
-            setDocuments(docs => 
-              docs.map(doc => 
-                doc.id === docId 
-                  ? { ...doc, status: 'uploaded', uploadDate: new Date().toLocaleDateString() }
-                  : doc
-              )
-            );
-          }
+        {
+          text: 'Gallery',
+          onPress: () => pickImageFromGallery(docId)
         },
       ]
     );
+  };
+
+  const previewDocument = (document: Document) => {
+    if (document.imageUri) {
+      Alert.alert(
+        document.name,
+        `Document uploaded on ${document.uploadDate}`,
+        [
+          { text: 'OK', style: 'default' },
+          { text: 'Retake', onPress: () => handleDocumentScan(document.id) }
+        ]
+      );
+    }
   };
 
   const getStatusIcon = (status: string) => {
@@ -147,20 +330,32 @@ export default function DocumentsScreen() {
                 </View>
               </View>
 
+              {document.imageUri && (
+                <View style={styles.imageContainer}>
+                  <Image source={{ uri: document.imageUri }} style={styles.documentImage} />
+                  <TouchableOpacity
+                    style={styles.previewButton}
+                    onPress={() => previewDocument(document)}
+                    activeOpacity={0.8}>
+                    <Eye size={16} color="white" strokeWidth={2} />
+                  </TouchableOpacity>
+                </View>
+              )}
+
               <View style={styles.documentActions}>
-                <View 
+                <View
                   style={[
-                    styles.statusBadge, 
+                    styles.statusBadge,
                     { backgroundColor: getStatusColor(document.status) }
                   ]}>
                   <Text style={styles.statusText}>
-                    {document.status === 'pending' ? 'Required' : 
+                    {document.status === 'pending' ? 'Required' :
                      document.status === 'uploaded' ? 'Uploaded' : 'Verified'}
                   </Text>
                 </View>
 
                 {document.status === 'pending' && (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={styles.uploadButton}
                     onPress={() => handleDocumentScan(document.id)}
                     activeOpacity={0.8}>
@@ -170,13 +365,15 @@ export default function DocumentsScreen() {
                 )}
 
                 {document.status === 'uploaded' && (
-                  <TouchableOpacity 
-                    style={styles.retakeButton}
-                    onPress={() => handleDocumentScan(document.id)}
-                    activeOpacity={0.8}>
-                    <Upload size={16} color="#2D7D32" strokeWidth={2} />
-                    <Text style={styles.retakeButtonText}>Retake</Text>
-                  </TouchableOpacity>
+                  <View style={styles.uploadedActions}>
+                    <TouchableOpacity
+                      style={styles.retakeButton}
+                      onPress={() => handleDocumentScan(document.id)}
+                      activeOpacity={0.8}>
+                      <Upload size={16} color="#2D7D32" strokeWidth={2} />
+                      <Text style={styles.retakeButtonText}>Retake</Text>
+                    </TouchableOpacity>
+                  </View>
                 )}
               </View>
             </View>
@@ -197,9 +394,22 @@ export default function DocumentsScreen() {
         </View>
 
         {uploadedCount === documents.length && (
-          <TouchableOpacity style={styles.nextButton} activeOpacity={0.8}>
-            <Text style={styles.nextButtonText}>Proceed to Submit</Text>
-            <Plus size={20} color="white" strokeWidth={2} />
+          <TouchableOpacity
+            style={[styles.nextButton, isSubmitting && styles.nextButtonDisabled]}
+            activeOpacity={0.8}
+            onPress={submitDocuments}
+            disabled={isSubmitting}>
+            {isSubmitting ? (
+              <>
+                <ActivityIndicator size="small" color="white" />
+                <Text style={styles.nextButtonText}>Submitting...</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.nextButtonText}>Proceed to Submit</Text>
+                <Plus size={20} color="white" strokeWidth={2} />
+              </>
+            )}
           </TouchableOpacity>
         )}
       </View>
@@ -402,5 +612,32 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginRight: 8,
+  },
+  nextButtonDisabled: {
+    opacity: 0.6,
+  },
+  imageContainer: {
+    position: 'relative',
+    marginBottom: 16,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#f5f5f5',
+  },
+  documentImage: {
+    width: '100%',
+    height: 200,
+    resizeMode: 'cover',
+  },
+  previewButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(45, 125, 50, 0.8)',
+    padding: 8,
+    borderRadius: 20,
+  },
+  uploadedActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
 });

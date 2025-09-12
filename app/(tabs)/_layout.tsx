@@ -1,7 +1,10 @@
 import { Tabs } from 'expo-router';
 import { Chrome as Home, FileText, Send, User, Clock } from 'lucide-react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-export default function TabLayout() {
+function TabLayoutContent() {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tabs
       screenOptions={{
@@ -14,8 +17,8 @@ export default function TabLayout() {
           shadowOffset: { width: 0, height: -4 },
           shadowOpacity: 0.1,
           shadowRadius: 8,
-          height: 70,
-          paddingBottom: 10,
+          height: 70 + insets.bottom, // Add safe area bottom inset
+          paddingBottom: 10 + insets.bottom, // Add safe area to padding
           paddingTop: 10,
         },
         tabBarActiveTintColor: '#FFB300',
@@ -53,15 +56,7 @@ export default function TabLayout() {
           ),
         }}
       />
-      <Tabs.Screen
-        name="submit"
-        options={{
-          title: 'Submit',
-          tabBarIcon: ({ size, color }) => (
-            <Send size={size} color={color} strokeWidth={2.5} />
-          ),
-        }}
-      />
+    
       <Tabs.Screen
         name="profile"
         options={{
@@ -72,5 +67,13 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+  );
+}
+
+export default function TabLayout() {
+  return (
+    <SafeAreaProvider>
+      <TabLayoutContent />
+    </SafeAreaProvider>
   );
 }
