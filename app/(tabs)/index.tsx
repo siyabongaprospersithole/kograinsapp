@@ -172,9 +172,9 @@ export default function HomeScreen() {
             For maize procurement, please ensure you have the following 3 documents ready:
           </Text>
           <View style={styles.requirementsList}>
-            <Text style={styles.requirement}>• Quality Certificate</Text>
-            <Text style={styles.requirement}>• Weight Certificate</Text>
-            <Text style={styles.requirement}>• Delivery Receipt</Text>
+            <Text style={styles.requirement}>• Deliver Note</Text>
+            <Text style={styles.requirement}>• Weighbridge Report</Text>
+            <Text style={styles.requirement}>• Purchase Order</Text>
           </View>
         </View>
       </View>

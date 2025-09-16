@@ -1,8 +1,6 @@
 // API Configuration
 export const API_CONFIG = {
-  BASE_URL: __DEV__
-    ? 'http://10.0.2.2:7300/api'  // Development Laravel server
-    : 'https://kograinsapi.cribnote.co/api', // Production API URL
+  BASE_URL: 'https://your-production-api.com/api', // Production API URL
   ENDPOINTS: {
     LOGIN: '/login',
     LOGOUT: '/logout',
@@ -10,6 +8,7 @@ export const API_CONFIG = {
     SUBMISSIONS: '/submissions',
     SUBMISSION_DETAIL: (id: number) => `/submissions/${id}`,
     SUBMISSION_STATUS: (id: number) => `/submissions/${id}/status`,
+    SUBMISSION_PURCHASE_ORDER: (id: number) => `/submissions/${id}/purchase-order`,
     STATS: '/submissions/stats',
   },
 };
@@ -18,4 +17,5 @@ export const API_CONFIG = {
 export const getApiUrl = (endpoint: string) => {
   
   return `${API_CONFIG.BASE_URL}${endpoint}`;
+
 };

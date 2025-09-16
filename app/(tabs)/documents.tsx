@@ -50,20 +50,14 @@ export default function DocumentsScreen() {
   const [documents, setDocuments] = useState<Document[]>([
     {
       id: 'quality_certificate',
-      name: 'Quality Certificate',
-      description: 'Certificate verifying maize quality standards',
+      name: 'Delivery Note',
+      description: 'Goods delivery note',
       status: 'pending',
     },
     {
       id: 'weight_certificate',
-      name: 'Weight Certificate',
+      name: 'Weighbridge Report',
       description: 'Official weight measurement document',
-      status: 'pending',
-    },
-    {
-      id: 'purchase_order',
-      name: 'Purchase Order',
-      description: 'Proof of Purchase Order',
       status: 'pending',
     },
   ]);
@@ -183,8 +177,8 @@ export default function DocumentsScreen() {
 
       if (response.ok && result.success) {
         Alert.alert(
-          'Submission Successful!',
-          `Your documents have been submitted with reference: ${result.data.submission_id}`,
+          'Initial Documents Submitted!',
+          `Your delivery note and weighbridge files  have been submitted with reference: ${result.data.submission_id}. Please check the Status tab to upload your Purchase Order when ready.`,
           [
             {
               text: 'View Status',
@@ -311,7 +305,7 @@ export default function DocumentsScreen() {
       <View style={styles.content}>
         <Text style={styles.sectionTitle}>Required Documents</Text>
         <Text style={styles.sectionSubtitle}>
-          Please upload all 3 documents to proceed with your maize procurement
+          Please upload Delivery Note and Weight certificates to start your submission. Purchase Order can be added later.
         </Text>
 
         <View style={styles.documentsContainer}>
@@ -406,12 +400,19 @@ export default function DocumentsScreen() {
               </>
             ) : (
               <>
-                <Text style={styles.nextButtonText}>Proceed to Submit</Text>
+                <Text style={styles.nextButtonText}>Submit Initial Documents</Text>
                 <Plus size={20} color="white" strokeWidth={2} />
               </>
             )}
           </TouchableOpacity>
         )}
+
+        <View style={styles.infoCard}>
+          <Text style={styles.infoTitle}>Next Steps</Text>
+          <Text style={styles.infoText}>
+            After submitting these initial documents, you'll be able to upload your Purchase Order from the Status tab when it becomes available.
+          </Text>
+        </View>
       </View>
     </ScrollView>
   );
@@ -639,5 +640,22 @@ const styles = StyleSheet.create({
   uploadedActions: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  infoCard: {
+    backgroundColor: '#E3F2FD',
+    borderRadius: 16,
+    padding: 20,
+    marginTop: 16,
+  },
+  infoTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1976D2',
+    marginBottom: 8,
+  },
+  infoText: {
+    fontSize: 14,
+    color: '#1565C0',
+    lineHeight: 20,
   },
 });

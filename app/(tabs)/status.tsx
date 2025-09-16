@@ -10,25 +10,34 @@ import {
   Image,
   Alert,
   ActivityIndicator,
+  TextInput,
+  Platform,
+  Animated,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Clock, CircleCheck as CheckCircle, CircleAlert as AlertCircle, FileText, Calendar, User, MapPin, Truck, Eye, X, Activity } from 'lucide-react-native';
+import { Clock, CircleCheck as CheckCircle, CircleAlert as AlertCircle, FileText, Calendar, User, MapPin, Truck, Eye, X, Activity, Upload, Camera, Plus } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '@/contexts/AuthContext';
 import { API_CONFIG, getApiUrl } from '@/config/api';
+import * as ImagePicker from 'expo-image-picker';
+import DocumentScanner from 'react-native-document-scanner-plugin';
 
 interface Submission {
   id: number;
   submission_id: string;
   status: 'pending' | 'under_review' | 'approved' | 'rejected';
+  workflow_stage: 'initial_documents' | 'pending_po' | 'completed';
+  requires_attention: boolean;
   quality_certificate: string | null;
   weight_certificate: string | null;
   purchase_order: string | null;
+  purchase_order_number: string | null;
   quality_certificate_url?: string | null;
   weight_certificate_url?: string | null;
   purchase_order_url?: string | null;
   notes: string | null;
   submitted_at: string;
+  po_requested_at: string | null;
   created_at: string;
   updated_at: string;
   activities?: ActivityItem[];
@@ -49,6 +58,12 @@ export default function StatusScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [uploadingPO, setUploadingPO] = useState(false);
+  const [poModalVisible, setPOModalVisible] = useState(false);
+  const [selectedPOSubmission, setSelectedPOSubmission] = useState<Submission | null>(null);
+  const [purchaseOrderNumber, setPurchaseOrderNumber] = useState('');
+  const [purchaseOrderImage, setPurchaseOrderImage] = useState<string | null>(null);
+  const [blinkAnim] = useState(new Animated.Value(1));
 
   const loadSubmissions = async () => {
     if (!token) {
@@ -91,6 +106,25 @@ export default function StatusScreen() {
     }, [token])
   );
 
+  // Blinking animation for pending submissions
+  useEffect(() => {
+    const animate = () => {
+      Animated.sequence([
+        Animated.timing(blinkAnim, {
+          toValue: 0.3,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(blinkAnim, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ]).start(() => animate());
+    };
+    animate();
+  }, []);
+
   const loadSubmissionDetails = async (submissionId: number) => {
     if (!token) return;
 
@@ -120,8 +154,177 @@ export default function StatusScreen() {
     }
   };
 
-  const getStatusIcon = (status: string) => {
-    switch (status) {
+  const requestPermissions = async () => {
+    if (Platform.OS !== 'web') {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const cameraStatus = await ImagePicker.requestCameraPermissionsAsync();
+      
+      if (status !== 'granted' || cameraStatus.status !== 'granted') {
+        Alert.alert(
+          'Permissions Required',
+          'Camera and gallery permissions are required to scan documents.'
+        );
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const scanPurchaseOrder = async () => {
+    try {
+      const hasPermission = await requestPermissions();
+      if (!hasPermission) return;
+
+      // Use document scanner plugin for better document scanning
+      const { scannedImages } = await DocumentScanner.scanDocument({
+        maxNumDocuments: 1,
+        croppedImageQuality: 100,
+      });
+
+      if (scannedImages && scannedImages.length > 0) {
+        setPurchaseOrderImage(scannedImages[0]);
+      }
+    } catch (error) {
+      console.error('Document scanning error:', error);
+      
+      // Fallback to regular camera if document scanner fails
+      try {
+        const result = await ImagePicker.launchCameraAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          allowsEditing: true,
+          aspect: [4, 3],
+          quality: 0.8,
+        });
+
+        if (!result.canceled && result.assets[0]) {
+          setPurchaseOrderImage(result.assets[0].uri);
+        }
+      } catch (fallbackError) {
+        Alert.alert('Error', 'Failed to scan document. Please try again.');
+      }
+    }
+  };
+
+  const pickPOFromGallery = async () => {
+    try {
+      const hasPermission = await requestPermissions();
+      if (!hasPermission) return;
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setPurchaseOrderImage(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Gallery picker error:', error);
+      Alert.alert('Error', 'Failed to pick image from gallery. Please try again.');
+    }
+  };
+
+  const handlePOUpload = (submission: Submission) => {
+    setSelectedPOSubmission(submission);
+    setPurchaseOrderNumber('');
+    setPurchaseOrderImage(null);
+    setPOModalVisible(true);
+  };
+
+  const submitPurchaseOrder = async () => {
+    if (!selectedPOSubmission || !token) return;
+    
+    if (!purchaseOrderNumber.trim()) {
+      Alert.alert('Error', 'Please enter the Purchase Order number.');
+      return;
+    }
+    
+    if (!purchaseOrderImage) {
+      Alert.alert('Error', 'Please capture or select the Purchase Order document.');
+      return;
+    }
+
+    setUploadingPO(true);
+    
+    try {
+      // Prepare FormData
+      const formData = new FormData();
+      
+      const filename = `purchase_order.jpg`;
+      const file = {
+        uri: purchaseOrderImage,
+        type: 'image/jpeg',
+        name: filename,
+      } as any;
+      
+      formData.append('purchase_order', file);
+      formData.append('purchase_order_number', purchaseOrderNumber);
+
+      // Submit to API
+      const response = await fetch(getApiUrl(API_CONFIG.ENDPOINTS.SUBMISSION_PURCHASE_ORDER(selectedPOSubmission.id)), {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'multipart/form-data',
+        },
+        body: formData,
+      });
+
+      const result = await response.json();
+
+      if (response.ok && result.success) {
+        Alert.alert(
+          'Purchase Order Uploaded!',
+          `Purchase Order #${purchaseOrderNumber} has been submitted successfully. Your submission is now complete and under review.`,
+          [
+            {
+              text: 'OK',
+              onPress: () => {
+                setPOModalVisible(false);
+                loadSubmissions(); // Refresh submissions
+              }
+            }
+          ]
+        );
+      } else {
+        const errorMessage = result.message || 'Failed to upload Purchase Order';
+        Alert.alert('Upload Failed', errorMessage);
+      }
+
+    } catch (error) {
+      console.error('PO upload error:', error);
+      Alert.alert('Error', 'Network error. Please check your connection and try again.');
+    } finally {
+      setUploadingPO(false);
+    }
+  };
+
+  const handleDocumentScan = () => {
+    Alert.alert(
+      'Upload Purchase Order',
+      'Choose how you want to add the document:',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Document Scanner',
+          onPress: () => scanPurchaseOrder()
+        },
+        {
+          text: 'Gallery',
+          onPress: () => pickPOFromGallery()
+        },
+      ]
+    );
+  };
+
+  const getStatusIcon = (submission: Submission) => {
+    if (submission.requires_attention && submission.workflow_stage === 'pending_po') {
+      return <AlertCircle size={24} color="#FF5722" strokeWidth={2} />;
+    }
+    
+    switch (submission.status) {
       case 'approved':
         return <CheckCircle size={24} color="#4CAF50" strokeWidth={2} />;
       case 'rejected':
@@ -146,8 +349,12 @@ export default function StatusScreen() {
     }
   };
 
-  const getStatusText = (status: string) => {
-    switch (status) {
+  const getStatusText = (submission: Submission) => {
+    if (submission.workflow_stage === 'pending_po') {
+      return 'Awaiting Purchase Order';
+    }
+    
+    switch (submission.status) {
       case 'approved':
         return 'Approved';
       case 'rejected':
@@ -159,8 +366,12 @@ export default function StatusScreen() {
     }
   };
 
-  const getStatusDescription = (status: string) => {
-    switch (status) {
+  const getStatusDescription = (submission: Submission) => {
+    if (submission.workflow_stage === 'pending_po') {
+      return 'Please upload your Purchase Order document to complete your submission.';
+    }
+    
+    switch (submission.status) {
       case 'approved':
         return 'Your application has been approved. Proceed with delivery.';
       case 'rejected':
@@ -221,8 +432,20 @@ export default function StatusScreen() {
               submission.purchase_order
             ].filter(Boolean).length;
 
+            // Create wrapper for blinking animation
+            const StatusCard = submission.requires_attention && submission.workflow_stage === 'pending_po'
+              ? Animated.View
+              : View;
+
             return (
-              <View key={submission.id} style={styles.applicationCard}>
+              <StatusCard
+                key={submission.id}
+                style={[
+                  styles.applicationCard,
+                  submission.requires_attention && submission.workflow_stage === 'pending_po'
+                    ? { opacity: blinkAnim }
+                    : {}
+                ]}>
                 <View style={styles.applicationHeader}>
                   <View style={styles.referenceContainer}>
                     <Text style={styles.referenceNumber}>{submission.submission_id}</Text>
@@ -231,7 +454,7 @@ export default function StatusScreen() {
                     </Text>
                   </View>
                   <View style={styles.statusContainer}>
-                    {getStatusIcon(submission.status)}
+                    {getStatusIcon(submission)}
                   </View>
                 </View>
 
@@ -241,12 +464,12 @@ export default function StatusScreen() {
                       styles.statusBadge,
                       { backgroundColor: getStatusColor(submission.status) }
                     ]}>
-                    <Text style={styles.statusText}>{getStatusText(submission.status)}</Text>
+                    <Text style={styles.statusText}>{getStatusText(submission)}</Text>
                   </View>
                 </View>
 
                 <Text style={styles.statusDescription}>
-                  {getStatusDescription(submission.status)}
+                  {getStatusDescription(submission)}
                 </Text>
 
                 <View style={styles.applicationDetails}>
@@ -288,6 +511,16 @@ export default function StatusScreen() {
                   </View>
                 </View>
 
+                {submission.workflow_stage === 'pending_po' && (
+                  <TouchableOpacity
+                    style={styles.uploadPOButton}
+                    activeOpacity={0.8}
+                    onPress={() => handlePOUpload(submission)}>
+                    <Upload size={16} color="white" strokeWidth={2} />
+                    <Text style={styles.uploadPOButtonText}>Upload Purchase Order</Text>
+                  </TouchableOpacity>
+                )}
+
                 <TouchableOpacity
                   style={[styles.viewButton, loadingDetails && styles.viewButtonDisabled]}
                   activeOpacity={0.8}
@@ -305,7 +538,7 @@ export default function StatusScreen() {
                     </>
                   )}
                 </TouchableOpacity>
-              </View>
+              </StatusCard>
             );
           })
         )}
@@ -347,7 +580,7 @@ export default function StatusScreen() {
                     Submitted: {new Date(selectedSubmission.submitted_at).toLocaleString()}
                   </Text>
                   <View style={[styles.statusBadge, { backgroundColor: getStatusColor(selectedSubmission.status) }]}>
-                    <Text style={styles.statusText}>{getStatusText(selectedSubmission.status)}</Text>
+                    <Text style={styles.statusText}>{getStatusText(selectedSubmission)}</Text>
                   </View>
                   {selectedSubmission.notes && (
                     <View style={styles.notesSection}>
@@ -414,6 +647,96 @@ export default function StatusScreen() {
                 )}
               </ScrollView>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Purchase Order Upload Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={poModalVisible}
+        onRequestClose={() => setPOModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Upload Purchase Order</Text>
+              <TouchableOpacity onPress={() => setPOModalVisible(false)} style={styles.closeButton}>
+                <X size={24} color="#666" strokeWidth={2} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+              {selectedPOSubmission && (
+                <>
+                  <Text style={styles.submissionId}>
+                    {selectedPOSubmission.submission_id}
+                  </Text>
+                  <Text style={styles.poInstructions}>
+                    Please upload your Purchase Order document and enter the PO number to complete your submission.
+                  </Text>
+
+                  <View style={styles.inputSection}>
+                    <Text style={styles.inputLabel}>Purchase Order Number *</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={purchaseOrderNumber}
+                      onChangeText={setPurchaseOrderNumber}
+                      placeholder="Enter PO number (e.g., PO-2024-001)"
+                      placeholderTextColor="#999"
+                    />
+                  </View>
+
+                  <View style={styles.uploadSection}>
+                    <Text style={styles.inputLabel}>Purchase Order Document *</Text>
+                    
+                    {purchaseOrderImage ? (
+                      <View style={styles.imagePreview}>
+                        <Image source={{ uri: purchaseOrderImage }} style={styles.previewImage} />
+                        <TouchableOpacity
+                          style={styles.retakeButton}
+                          onPress={handleDocumentScan}
+                          activeOpacity={0.8}>
+                          <Upload size={16} color="#2D7D32" strokeWidth={2} />
+                          <Text style={styles.retakeButtonText}>Retake</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        style={styles.scanButton}
+                        onPress={handleDocumentScan}
+                        activeOpacity={0.8}>
+                        <Camera size={24} color="white" strokeWidth={2} />
+                        <Text style={styles.scanButtonText}>Capture Document</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.submitPOButton,
+                      (!purchaseOrderNumber.trim() || !purchaseOrderImage || uploadingPO)
+                        ? styles.submitPOButtonDisabled
+                        : {}
+                    ]}
+                    activeOpacity={0.8}
+                    onPress={submitPurchaseOrder}
+                    disabled={!purchaseOrderNumber.trim() || !purchaseOrderImage || uploadingPO}>
+                    {uploadingPO ? (
+                      <>
+                        <ActivityIndicator size="small" color="white" />
+                        <Text style={styles.submitPOButtonText}>Uploading...</Text>
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={20} color="white" strokeWidth={2} />
+                        <Text style={styles.submitPOButtonText}>Complete Submission</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </>
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -741,5 +1064,118 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#999',
     fontWeight: '500',
+  },
+  uploadPOButton: {
+    backgroundColor: '#FF5722',
+    borderRadius: 12,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+    shadowColor: '#FF5722',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  uploadPOButtonText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  poInstructions: {
+    fontSize: 14,
+    color: '#666',
+    lineHeight: 20,
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  inputSection: {
+    marginBottom: 20,
+  },
+  inputLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#2D7D32',
+    marginBottom: 8,
+  },
+  textInput: {
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+    backgroundColor: 'white',
+  },
+  uploadSection: {
+    marginBottom: 20,
+  },
+  imagePreview: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#F5F5F5',
+    position: 'relative',
+  },
+  previewImage: {
+    width: '100%',
+    height: 200,
+    resizeMode: 'cover',
+  },
+  scanButton: {
+    backgroundColor: '#2D7D32',
+    borderRadius: 12,
+    paddingVertical: 16,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  scanButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  retakeButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  retakeButtonText: {
+    color: '#2D7D32',
+    fontSize: 12,
+    fontWeight: '600',
+    marginLeft: 4,
+  },
+  submitPOButton: {
+    backgroundColor: '#2D7D32',
+    borderRadius: 16,
+    paddingVertical: 16,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#2D7D32',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+    marginBottom: 40
+  },
+  submitPOButtonDisabled: {
+    opacity: 0.6,
+  },
+  submitPOButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 8
   },
 });
