@@ -15,7 +15,7 @@ import {
   Animated,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Clock, CircleCheck as CheckCircle, CircleAlert as AlertCircle, FileText, Calendar, User, MapPin, Truck, Eye, X, Activity, Upload, Camera, Plus } from 'lucide-react-native';
+import { Clock, CircleCheck as CheckCircle, CircleAlert as AlertCircle, FileText, Calendar, User, MapPin, Truck, Eye, X, Activity, Upload, Camera, Plus, Search } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '@/contexts/AuthContext';
 import { API_CONFIG, getApiUrl } from '@/config/api';
@@ -30,10 +30,12 @@ interface Submission {
   requires_attention: boolean;
   quality_certificate: string | null;
   weight_certificate: string | null;
+  quality_analysis: string | null;
   purchase_order: string | null;
   purchase_order_number: string | null;
   quality_certificate_url?: string | null;
   weight_certificate_url?: string | null;
+  quality_analysis_url?: string | null;
   purchase_order_url?: string | null;
   notes: string | null;
   submitted_at: string;
@@ -64,8 +66,12 @@ export default function StatusScreen() {
   const [purchaseOrderNumber, setPurchaseOrderNumber] = useState('');
   const [purchaseOrderImage, setPurchaseOrderImage] = useState<string | null>(null);
   const [blinkAnim] = useState(new Animated.Value(1));
+  const [linkPOModalVisible, setLinkPOModalVisible] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
 
-  const loadSubmissions = async () => {
+  const loadSubmissions = useCallback(async () => {
     if (!token) {
       setLoading(false);
       return;
@@ -92,18 +98,18 @@ export default function StatusScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await loadSubmissions();
     setRefreshing(false);
-  }, []);
+  }, [loadSubmissions]);
 
   useFocusEffect(
     useCallback(() => {
       loadSubmissions();
-    }, [token])
+    }, [loadSubmissions])
   );
 
   // Blinking animation for pending submissions
@@ -231,6 +237,97 @@ export default function StatusScreen() {
     setPurchaseOrderNumber('');
     setPurchaseOrderImage(null);
     setPOModalVisible(true);
+  };
+
+  const handleLinkExistingPO = (submission: Submission) => {
+    setSelectedPOSubmission(submission);
+    setSearchQuery('');
+    setSearchResults([]);
+    setLinkPOModalVisible(true);
+  };
+
+  // Search purchase orders
+  const searchPurchaseOrders = async (query: string) => {
+    if (!token || query.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const apiUrl = getApiUrl('/purchase-orders/search');
+      const response = await fetch(`${apiUrl}?q=${encodeURIComponent(query)}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const result = await response.json();
+    
+      if (result.success) {
+        setSearchResults(result.data);
+      }
+    } catch (error) {
+      console.error('Search error:', error);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Handle search input change
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      searchPurchaseOrders(searchQuery);
+    }, 300);
+
+    return () => clearTimeout(timeoutId);
+  }, [searchQuery, token]);
+
+  const linkExistingPurchaseOrder = async (purchaseOrderId: number) => {
+    if (!selectedPOSubmission || !token) return;
+    
+    setUploadingPO(true);
+    
+    try {
+      const response = await fetch(getApiUrl(API_CONFIG.ENDPOINTS.SUBMISSION_LINK_PURCHASE_ORDER(selectedPOSubmission.id)), {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          purchase_order_id: purchaseOrderId
+        }),
+      });
+
+      const result = await response.json();
+
+      if (response.ok && result.success) {
+        Alert.alert(
+          'Purchase Order Linked!',
+          'The existing Purchase Order has been linked successfully. Your submission is now complete and under review.',
+          [
+            {
+              text: 'OK',
+              onPress: () => {
+                setLinkPOModalVisible(false);
+                loadSubmissions(); // Refresh submissions
+              }
+            }
+          ]
+        );
+      } else {
+        const errorMessage = result.message || 'Failed to link Purchase Order';
+        Alert.alert('Link Failed', errorMessage);
+      }
+
+    } catch (error) {
+      console.error('PO linking error:', error);
+      Alert.alert('Error', 'Network error. Please check your connection and try again.');
+    } finally {
+      setUploadingPO(false);
+    }
   };
 
   const submitPurchaseOrder = async () => {
@@ -429,6 +526,7 @@ export default function StatusScreen() {
             const documentCount = [
               submission.quality_certificate,
               submission.weight_certificate,
+              submission.quality_analysis,
               submission.purchase_order
             ].filter(Boolean).length;
 
@@ -493,13 +591,19 @@ export default function StatusScreen() {
                     {submission.quality_certificate && (
                       <View style={styles.documentItem}>
                         <FileText size={14} color="#4CAF50" strokeWidth={2} />
-                        <Text style={styles.documentName}>Quality Certificate</Text>
+                        <Text style={styles.documentName}>Ticket Document</Text>
                       </View>
                     )}
                     {submission.weight_certificate && (
                       <View style={styles.documentItem}>
                         <FileText size={14} color="#4CAF50" strokeWidth={2} />
-                        <Text style={styles.documentName}>Weight Certificate</Text>
+                        <Text style={styles.documentName}>WeighBridge Report</Text>
+                      </View>
+                    )}
+                    {submission.quality_analysis && (
+                      <View style={styles.documentItem}>
+                        <FileText size={14} color="#4CAF50" strokeWidth={2} />
+                        <Text style={styles.documentName}>Quality Analysis</Text>
                       </View>
                     )}
                     {submission.purchase_order && (
@@ -512,13 +616,26 @@ export default function StatusScreen() {
                 </View>
 
                 {submission.workflow_stage === 'pending_po' && (
-                  <TouchableOpacity
-                    style={styles.uploadPOButton}
-                    activeOpacity={0.8}
-                    onPress={() => handlePOUpload(submission)}>
-                    <Upload size={16} color="white" strokeWidth={2} />
-                    <Text style={styles.uploadPOButtonText}>Upload Purchase Order</Text>
-                  </TouchableOpacity>
+                  <View style={styles.poActionsContainer}>
+                    <TouchableOpacity
+                      style={styles.uploadPOButton}
+                      activeOpacity={0.8}
+                      onPress={() => handlePOUpload(submission)}>
+                     
+                      <Text style={styles.uploadPOButtonText}>
+
+                      <Upload size={16}  color="white" strokeWidth={2} />
+
+                        <Text style={styles.uploadPOButtonTextt}> Upload New PO</Text>
+                        </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.linkPOButton}
+                      activeOpacity={0.8}
+                      onPress={() => handleLinkExistingPO(submission)}>
+                      <Text style={styles.linkPOButtonText}>Link Existing PO</Text>
+                    </TouchableOpacity>
+                  </View>
                 )}
 
                 <TouchableOpacity
@@ -597,8 +714,8 @@ export default function StatusScreen() {
                   {selectedSubmission.quality_certificate_url && (
                     <View style={styles.documentDetailCard}>
                       <View style={styles.documentHeader}>
-                        <Text style={styles.documentName}>Quality Certificate</Text>
-                        <Text style={styles.documentDescription}>Certificate verifying maize quality standards</Text>
+                        <Text style={styles.documentName}>Ticket Document</Text>
+                        <Text style={styles.documentDescription}>Transport ticket with haulier and vehicle registration</Text>
                       </View>
                       <Image source={{ uri: selectedSubmission.quality_certificate_url }} style={styles.documentImage} />
                     </View>
@@ -607,10 +724,20 @@ export default function StatusScreen() {
                   {selectedSubmission.weight_certificate_url && (
                     <View style={styles.documentDetailCard}>
                       <View style={styles.documentHeader}>
-                        <Text style={styles.documentName}>Weight Certificate</Text>
+                        <Text style={styles.documentName}>WeighBridge Report Certificate</Text>
                         <Text style={styles.documentDescription}>Official weight measurement document</Text>
                       </View>
                       <Image source={{ uri: selectedSubmission.weight_certificate_url }} style={styles.documentImage} />
+                    </View>
+                  )}
+
+                  {selectedSubmission.quality_analysis_url && (
+                    <View style={styles.documentDetailCard}>
+                      <View style={styles.documentHeader}>
+                        <Text style={styles.documentName}>Quality Analysis Report</Text>
+                        <Text style={styles.documentDescription}>Laboratory quality analysis and grading report</Text>
+                      </View>
+                      <Image source={{ uri: selectedSubmission.quality_analysis_url }} style={styles.documentImage} />
                     </View>
                   )}
 
@@ -734,6 +861,82 @@ export default function StatusScreen() {
                       </>
                     )}
                   </TouchableOpacity>
+                </>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Link Existing Purchase Order Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={linkPOModalVisible}
+        onRequestClose={() => setLinkPOModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Link Existing Purchase Order</Text>
+              <TouchableOpacity onPress={() => setLinkPOModalVisible(false)} style={styles.closeButton}>
+                <X size={24} color="#666" strokeWidth={2} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+              {selectedPOSubmission && (
+                <>
+                  <Text style={styles.submissionId}>
+                    {selectedPOSubmission.submission_id}
+                  </Text>
+                  <Text style={styles.poInstructions}>
+                    Search and select an existing Purchase Order to link to this submission.
+                  </Text>
+
+                  <View style={styles.searchContainer}>
+                    <View style={styles.searchInputContainer}>
+                      <Text style={styles.inputLabel}>Search Purchase Orders</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        placeholder="Enter PO number to search..."
+                        placeholderTextColor="#999"
+                      />
+                      {isSearching && (
+                        <ActivityIndicator size="small" color="#2D7D32" style={styles.searchLoader} />
+                      )}
+                    </View>
+                  </View>
+
+                  {searchResults.length > 0 && (
+                    <View style={styles.searchResultsContainer}>
+                      <Text style={styles.resultsTitle}>Available Purchase Orders:</Text>
+                      {searchResults.map((po) => (
+                        <TouchableOpacity
+                          key={po.id}
+                          style={styles.poResultItem}
+                          onPress={() => linkExistingPurchaseOrder(po.id)}
+                          disabled={uploadingPO}
+                          activeOpacity={0.8}>
+                          <View style={styles.poResultHeader}>
+                            <Text style={styles.poResultNumber}>#{po.purchase_order_number}</Text>
+                            <Text style={styles.poResultSupplier}>{po.supplier_name}</Text>
+                          </View>
+                          <Text style={styles.poResultDate}>{po.date}</Text>
+                          {uploadingPO && (
+                            <ActivityIndicator size="small" color="#2D7D32" />
+                          )}
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+
+                  {searchQuery.length >= 2 && searchResults.length === 0 && !isSearching && (
+                    <View style={styles.noResultsContainer}>
+                      <Text style={styles.noResultsText}>No purchase orders found matching "{searchQuery}"</Text>
+                    </View>
+                  )}
                 </>
               )}
             </ScrollView>
@@ -1079,11 +1282,16 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
+  uploadPOButtonTextt: {
+    marginLeft: 3,
+  },
   uploadPOButtonText: {
     color: 'white',
     fontSize: 14,
     fontWeight: '600',
-    marginLeft: 8,
+    marginLeft: 10,
+    paddingLeft: 3,
+    width: 130
   },
   poInstructions: {
     fontSize: 14,
@@ -1177,5 +1385,89 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginLeft: 8
+  },
+  poActionsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  linkPOButton: {
+    backgroundColor: '#FF5722',
+    borderRadius: 12,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+    shadowColor: '#FF5722',
+    shadowOffset: { width: 300, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  linkPOButtonText: {
+    color: '#2D7D32',
+    fontSize: 14,
+    fontWeight: '600',
+    width: 120,
+    marginLeft: 13
+  },
+  searchContainer: {
+    marginBottom: 20,
+  },
+  searchInputContainer: {
+    position: 'relative',
+  },
+  searchLoader: {
+    position: 'absolute',
+    right: 12,
+    top: 40,
+  },
+  searchResultsContainer: {
+    marginBottom: 20,
+  },
+  resultsTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#2D7D32',
+    marginBottom: 12,
+  },
+  poResultItem: {
+    backgroundColor: '#F8F9FA',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  poResultHeader: {
+    flex: 1,
+  },
+  poResultNumber: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#2D7D32',
+    marginBottom: 2,
+  },
+  poResultSupplier: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 2,
+  },
+  poResultDate: {
+    fontSize: 12,
+    color: '#999',
+  },
+  noResultsContainer: {
+    padding: 20,
+    alignItems: 'center',
+  },
+  noResultsText: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
   },
 });

@@ -34,6 +34,8 @@ export default function LoginScreen() {
     
     try {
       const success = await login(email, password);
+
+     // console.log(success);
       
       if (success) {
         router.replace('/(tabs)');

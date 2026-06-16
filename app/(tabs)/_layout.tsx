@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Chrome as Home, FileText, Send, User, Clock } from 'lucide-react-native';
+import { Chrome as Home, FileText, Send, User, Clock, Layers } from 'lucide-react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function TabLayoutContent() {
@@ -35,6 +35,15 @@ function TabLayoutContent() {
           title: 'Home',
           tabBarIcon: ({ size, color }) => (
             <Home size={size} color={color} strokeWidth={2.5} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="stacks"
+        options={{
+          title: 'Stacks',
+          tabBarIcon: ({ size, color }) => (
+            <Layers size={size} color={color} strokeWidth={2.5} />
           ),
         }}
       />

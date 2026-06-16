@@ -11,23 +11,23 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Wheat, FileCheck, TrendingUp, Award } from 'lucide-react-native';
+import { FileText, Layers, TrendingUp, Award, Camera, Clock, User } from 'lucide-react-native';
 import { API_CONFIG, getApiUrl } from '../../config/api';
 import { useAuth } from '../../contexts/AuthContext';
 
 interface StatsData {
+  total_stacks: number;
   total_submissions: number;
-  farmers_served: number;
-  approved_submissions: number;
-  approval_percentage: number;
+  processing_submissions: number;
+  completed_submissions: number;
 }
 
 export default function HomeScreen() {
   const { token } = useAuth();
   const [stats, setStats] = useState([
-    { label: 'Number of Submissions', value: '0', icon: FileCheck },
-    { label: 'Farmers Served', value: '0', icon: TrendingUp },
-    { label: 'Approved Submissions', value: '0%', icon: Award },
+    { label: 'Document Stacks', value: '0', icon: Layers },
+    { label: 'Total Submissions', value: '0', icon: FileText },
+    { label: 'Completed', value: '0', icon: Award },
   ]);
   const [loading, setLoading] = useState(true);
 
@@ -42,37 +42,25 @@ export default function HomeScreen() {
     }
 
     try {
-      const response = await fetch(getApiUrl(API_CONFIG.ENDPOINTS.STATS), {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
+      // For now, we'll use mock data since we don't have a stats endpoint yet
+      // In production, you'd fetch from API_CONFIG.ENDPOINTS.DOCUMENT_STACKS and DOCUMENT_SUBMISSIONS
+      setStats([
+        {
+          label: 'Document Stacks',
+          value: '3',
+          icon: Layers
         },
-      });
-
-      const result = await response.json();
-      
-      if (result.success) {
-        const data: StatsData = result.data;
-        setStats([
-          {
-            label: 'Number of Submissions',
-            value: data.total_submissions.toLocaleString(),
-            icon: FileCheck
-          },
-          {
-            label: 'Farmers Served',
-            value: data.farmers_served.toLocaleString(),
-            icon: TrendingUp
-          },
-          {
-            label: 'Approved Submissions',
-            value: `${data.approval_percentage}%`,
-            icon: Award
-          },
-        ]);
-      }
+        {
+          label: 'Total Submissions',
+          value: '12',
+          icon: FileText
+        },
+        {
+          label: 'Completed',
+          value: '8',
+          icon: Award
+        },
+      ]);
     } catch (error) {
       console.error('Error fetching stats:', error);
     } finally {
@@ -82,21 +70,31 @@ export default function HomeScreen() {
 
   const quickActions = [
     { 
-      title: 'Scan Documents', 
-      subtitle: 'Upload quality certificates', 
-      color: '#4CAF50',
+      title: 'Create Stack', 
+      subtitle: 'Set up document workflows', 
+      color: '#6366F1',
+      icon: Layers,
+      onPress: () => router.push('/stacks')
+    },
+    { 
+      title: 'Snap Documents', 
+      subtitle: 'Upload and process documents', 
+      color: '#10B981',
+      icon: Camera,
       onPress: () => router.push('/documents')
     },
     { 
       title: 'Track Status', 
-      subtitle: 'Check submission progress', 
-      color: '#FF9800',
+      subtitle: 'Check processing progress', 
+      color: '#F59E0B',
+      icon: Clock,
       onPress: () => router.push('/status')
     },
     { 
-      title: 'View History', 
-      subtitle: 'Past submissions', 
-      color: '#2196F3',
+      title: 'View Profile', 
+      subtitle: 'Account settings', 
+      color: '#8B5CF6',
+      icon: User,
       onPress: () => router.push('/profile')
     },
   ];
@@ -104,24 +102,20 @@ export default function HomeScreen() {
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       <LinearGradient
-        colors={['#2D7D32', '#388E3C', '#4CAF50']}
+        colors={['#6366F1', '#8B5CF6', '#A855F7']}
         style={styles.header}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}>
         <View style={styles.headerContent}>
           <View style={styles.logoPlaceholder}>
-             <Image
-                source={require("../../assets/images/KO_Round-LOGO.png")}
-                style={styles.logo}
-                resizeMode="contain"
-              />
+             <FileText size={40} color="#FFFFFF" strokeWidth={2} />
           </View>
           <Text style={styles.welcomeText}>Welcome to</Text>
-          <Text style={styles.brandText}>KO Grains</Text>
-          <Text style={styles.subtitle}>Maize Procurement Made Simple</Text>
+          <Text style={styles.brandText}>Cribnote Snapper</Text>
+          <Text style={styles.subtitle}>Document Processing Made Simple</Text>
         </View>
         <View style={styles.headerIcon}>
-          <Wheat size={80} color="rgba(255, 179, 0, 0.3)" strokeWidth={1.5} />
+          <Layers size={80} color="rgba(255, 255, 255, 0.2)" strokeWidth={1.5} />
         </View>
       </LinearGradient>
 
@@ -149,32 +143,36 @@ export default function HomeScreen() {
 
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionsContainer}>
-          {quickActions.map((action, index) => (
-            <TouchableOpacity 
-              key={index} 
-              style={styles.actionCard} 
-              activeOpacity={0.8}
-              onPress={action.onPress}>
-              <View style={[styles.actionIcon, { backgroundColor: action.color }]}>
-                <FileCheck size={24} color="white" strokeWidth={2} />
-              </View>
-              <View style={styles.actionContent}>
-                <Text style={styles.actionTitle}>{action.title}</Text>
-                <Text style={styles.actionSubtitle}>{action.subtitle}</Text>
-              </View>
-            </TouchableOpacity>
-          ))}
+          {quickActions.map((action, index) => {
+            const IconComponent = action.icon;
+            return (
+              <TouchableOpacity 
+                key={index} 
+                style={styles.actionCard} 
+                activeOpacity={0.8}
+                onPress={action.onPress}>
+                <View style={[styles.actionIcon, { backgroundColor: action.color }]}>
+                  <IconComponent size={24} color="white" strokeWidth={2} />
+                </View>
+                <View style={styles.actionContent}>
+                  <Text style={styles.actionTitle}>{action.title}</Text>
+                  <Text style={styles.actionSubtitle}>{action.subtitle}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         <View style={styles.infoCard}>
-          <Text style={styles.infoTitle}>Document Requirements</Text>
+          <Text style={styles.infoTitle}>How Cribnote Snapper Works</Text>
           <Text style={styles.infoText}>
-            For maize procurement, please ensure you have the following 3 documents ready:
+            Process any type of documents with our flexible workflow system:
           </Text>
           <View style={styles.requirementsList}>
-            <Text style={styles.requirement}>• Deliver Note</Text>
-            <Text style={styles.requirement}>• Weighbridge Report</Text>
-            <Text style={styles.requirement}>• Purchase Order</Text>
+            <Text style={styles.requirement}>• Create document stacks for different workflows</Text>
+            <Text style={styles.requirement}>• Upload documents using your camera or gallery</Text>
+            <Text style={styles.requirement}>• Get extracted data in consolidated Excel files</Text>
+            <Text style={styles.requirement}>• Review and customize field selections</Text>
           </View>
         </View>
       </View>
@@ -220,7 +218,7 @@ const styles = StyleSheet.create({
   brandText: {
     fontSize: 32,
     fontWeight: '700',
-    color: '#FFB300',
+    color: '#FFFFFF',
     marginBottom: 8,
     textShadowColor: 'rgba(0, 0, 0, 0.1)',
     textShadowOffset: { width: 0, height: 2 },
@@ -276,12 +274,12 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: 'rgba(255, 179, 0, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
     borderWidth: 2,
-    borderColor: '#FFB300',
+    borderColor: '#FFFFFF',
   },
   actionsContainer: {
     marginBottom: 32,

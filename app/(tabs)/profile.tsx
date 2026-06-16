@@ -28,8 +28,8 @@ export default function ProfileScreen() {
   const userInfo = {
     name: user ? `${user.first_name} ${user.last_name}` : 'Loading...',
     email: user?.email_address || 'Loading...',
-    location: 'South Africa, Durban', // This could be added to the user model later
-    memberSince: 'March 2024', // This could be calculated from created_at date
+    location: 'South Africa', // This could be added to the user model later
+    memberSince:  user?.created_at, // This could be calculated from created_at date
   };
 
   const handleLogout = async () => {
@@ -83,7 +83,10 @@ export default function ProfileScreen() {
             <MapPin size={14} color="rgba(255, 255, 255, 0.8)" strokeWidth={2} />
             {' '}{userInfo.location}
           </Text>
-          <Text style={styles.memberSince}>Member since {userInfo.memberSince}</Text>
+          <Text style={styles.memberSince}>
+            Member since {userInfo.memberSince?.split('T')[0]}
+          
+            </Text>
         </View>
       </LinearGradient>
 

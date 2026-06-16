@@ -1,21 +1,22 @@
 {
   "expo": {
-    "name": "KO Grains",
-    "slug": "ko-grains",
+    "name": "Cribnote Snapper",
+    "slug": "cribnote-snapper",
     "version": "1.0.0",
+    "owner": "siyabongas",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "myapp",
+    "scheme": "cribnote",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "This app uses the camera to scan documents and take photos for grain inspection.",
-        "NSPhotoLibraryUsageDescription": "This app accesses your photo library to select images for grain analysis."
+        "NSCameraUsageDescription": "This app uses the camera to scan and capture documents for processing.",
+        "NSPhotoLibraryUsageDescription": "This app accesses your photo library to select document images for processing."
       },
-      "bundleIdentifier": "com.siyabongas.kograinsapp",
-      "buildNumber" : "4"
+      "bundleIdentifier": "com.siyabongas.cribnotesnapper",
+      "buildNumber" : "5"
     },
     "web": {
       "bundler": "metro",
